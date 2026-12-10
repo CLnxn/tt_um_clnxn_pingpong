@@ -93,7 +93,7 @@ module tt_um_clnxn_pingpong (
   endgenerate
 
   // Sequential configuration shifting & user DFF updates
-  always @(posedge clk) begin
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       cfg_clk_d1 <= 1'b0;
       cfg_clk_d2 <= 1'b0;
