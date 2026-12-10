@@ -1,11 +1,11 @@
 # Tiny Tapeout project information
 project:
-  title:        "Combo Breakout" # Project title
+  title:        "Mini-FPGA (12-CLB)" # Project title
   author:       "clnxn" # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "1-player block-clearing pong (Breakout) with rally combo multiplier scoring on VGA" # One line description of what your project does
+  description:  "12-CLB 3-stage loop-free reconfigurable Mini-FPGA with LUT3+DFF cells and serial bitstream loader" # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
-  clock_hz:     25175000 # Clock frequency in Hz (or 0 if not applicable)
+  clock_hz:     25000000 # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 340x160 uM.
   tiles: "1x1"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 3x4 or 4x4
@@ -18,40 +18,39 @@ project:
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
     - "project.v"
-    - "hvsync_generator.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "Paddle Left"
-  ui[1]: "Paddle Right"
-  ui[2]: "Restart Game"
-  ui[3]: ""
-  ui[4]: ""
-  ui[5]: ""
-  ui[6]: ""
-  ui[7]: ""
+  ui[0]: "IN0"
+  ui[1]: "IN1"
+  ui[2]: "IN2"
+  ui[3]: "IN3"
+  ui[4]: "IN4"
+  ui[5]: "IN5"
+  ui[6]: "IN6"
+  ui[7]: "IN7"
 
   # Outputs
-  uo[0]: "R1"
-  uo[1]: "G1"
-  uo[2]: "B1"
-  uo[3]: "VSYNC"
-  uo[4]: "R0"
-  uo[5]: "G0"
-  uo[6]: "B0"
-  uo[7]: "HSYNC"
+  uo[0]: "CLB8_OUT"
+  uo[1]: "CLB9_OUT"
+  uo[2]: "CLB10_OUT"
+  uo[3]: "CLB11_OUT"
+  uo[4]: "CLB4_OUT"
+  uo[5]: "CLB5_OUT"
+  uo[6]: "CLB6_OUT"
+  uo[7]: "CLB7_OUT"
 
   # Bidirectional pins
-  uio[0]: ""
-  uio[1]: ""
-  uio[2]: ""
-  uio[3]: ""
-  uio[4]: ""
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  uio[0]: "CFG_EN"
+  uio[1]: "CFG_CLK"
+  uio[2]: "CFG_DATA"
+  uio[3]: "USER_RST"
+  uio[4]: "USER_PAUSE"
+  uio[5]: "CFG_OUT"
+  uio[6]: "CLB0_OUT"
+  uio[7]: "CLB1_OUT"
 
 # Do not change!
 yaml_version: 6
