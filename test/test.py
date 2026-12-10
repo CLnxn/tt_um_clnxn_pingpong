@@ -10,8 +10,8 @@ from cocotb.triggers import ClockCycles
 async def test_project(dut):
     dut._log.info("Start")
 
-    # Set the clock period to 10 us (100 KHz)
-    clock = Clock(dut.clk, 10, unit="us")
+    # 25 MHz VGA pixel clock (40 ns period)
+    clock = Clock(dut.clk, 40, unit="ns")
     cocotb.start_soon(clock.start())
 
     # Reset
@@ -22,19 +22,23 @@ async def test_project(dut):
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
     dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 2)
 
-    dut._log.info("Test project behavior")
+    # Bidirectional pins should be disabled (input mode)
+    assert int(dut.uio_oe.value) == 0
+    assert int(dut.uio_out.value) == 0
 
-    # Set the input values you want to test
-    dut.ui_in.value = 20
-    dut.uio_in.value = 30
+    dut._log.info("Verify VGA horizontal sync pulse over one scanline")
+    hsync_seen_low = False
+    hsync_seen_high = False
+    for _ in range(850):
+        await ClockCycles(dut.clk, 1)
+        uo = int(dut.uo_out.value)
+        hsync = (uo >> 7) & 1
+        if hsync == 0:
+            hsync_seen_low = True
+        else:
+            hsync_seen_high = True
 
-    # Wait for one clock cycle to see the output values
-    await ClockCycles(dut.clk, 1)
-
-    # The following assersion is just an example of how to check the output values.
-    # Change it to match the actual expected output of your module:
-    assert dut.uo_out.value == 50
-
-    # Keep testing the module by changing the input values, waiting for
-    # one or more clock cycles, and asserting the expected output values.
+    assert hsync_seen_low, "HSYNC never went low during a full scanline"
+    assert hsync_seen_high, "HSYNC never went high during a full scanline"
