@@ -34,9 +34,13 @@ module tt_um_clnxn_pingpong (
   // -------------------------------------------------------------------------
   // Control Inputs
   // -------------------------------------------------------------------------
+  wire uart_mode   = uio_in[0]; // 0: Chiptune Synth Mode, 1: Standalone UART TX/RX Mode
+  wire tx_send_pin = uio_in[1]; // Rising edge triggers manual UART TX in Standalone mode
+
   wire uart_rx_pin = ui_in[0];
   wire baud_sel    = ui_in[1]; // 0: 115,200 baud (217 clks), 1: 31,250 baud (800 clks)
-  wire demo_en     = ui_in[2]; // 1: built-in 16-step chiptune demo loop
+  wire demo_en     = !uart_mode && ui_in[2]; // Synth mode: built-in 16-step demo loop
+  wire tx_echo_en  =  uart_mode && ui_in[2]; // UART mode: auto-echo RX bytes out TX
   wire mute_ch0    = ui_in[3];
   wire mute_ch1    = ui_in[4];
   wire mute_ch2    = ui_in[5];
@@ -86,8 +90,22 @@ module tt_um_clnxn_pingpong (
   reg [3:0]  cmd_addr;
   reg        cmd_armed;
   reg [3:0]  uart_act_cnt;
+  reg [7:0]  rx_last_byte;
 
   wire       uart_byte_done = uart_busy && (uart_cnt == 10'd0) && (uart_bit == 4'd9);
+  wire       uart_rx_valid  = uart_byte_done && (rx_d2 == 1'b1);
+
+  // -------------------------------------------------------------------------
+  // UART TX (8N1, 25 MHz clock, shares baud_clks with RX)
+  // -------------------------------------------------------------------------
+  reg        tx_send_d1;
+  wire       tx_send_rise = tx_send_pin && !tx_send_d1;
+
+  reg        tx_busy;
+  reg [9:0]  tx_cnt;
+  reg [3:0]  tx_bit;
+  reg [7:0]  tx_shreg;
+  reg        tx_out;
 
   // -------------------------------------------------------------------------
   // 4-Channel Synth State Registers
@@ -274,6 +292,14 @@ module tt_um_clnxn_pingpong (
       cmd_addr     <= 4'd0;
       cmd_armed    <= 1'b0;
       uart_act_cnt <= 4'd0;
+      rx_last_byte <= 8'd0;
+
+      tx_send_d1   <= 1'b0;
+      tx_busy      <= 1'b0;
+      tx_cnt       <= 10'd0;
+      tx_bit       <= 4'd0;
+      tx_shreg     <= 8'd0;
+      tx_out       <= 1'b1;
 
       ch0_phase    <= 16'd0;
       ch0_note     <= 7'd0;
@@ -411,43 +437,82 @@ module tt_um_clnxn_pingpong (
         end
       end
 
-      // 6. 2-Byte Self-Framing Register Write Parser
-      if (uart_byte_done && rx_d2 == 1'b1) begin
+      // 6. Standalone UART TX (auto-echo RX byte or manual TX_SEND)
+      tx_send_d1 <= tx_send_pin;
+      if (!tx_busy) begin
+        tx_out <= 1'b1;
+        if (uart_mode && tx_echo_en && uart_rx_valid) begin
+          tx_busy  <= 1'b1;
+          tx_shreg <= uart_shreg;
+          tx_bit   <= 4'd0;
+          tx_cnt   <= baud_clks;
+          tx_out   <= 1'b0; // Start bit
+        end else if (uart_mode && !tx_echo_en && tx_send_rise) begin
+          tx_busy  <= 1'b1;
+          tx_shreg <= {3'b010, ui_in[7:3]}; // Printable ASCII 0x40..0x5F from switches
+          tx_bit   <= 4'd0;
+          tx_cnt   <= baud_clks;
+          tx_out   <= 1'b0; // Start bit
+        end
+      end else begin
+        if (tx_cnt == 10'd0) begin
+          tx_cnt <= baud_clks;
+          if (tx_bit < 4'd8) begin
+            tx_out   <= tx_shreg[0];
+            tx_shreg <= {1'b1, tx_shreg[7:1]};
+            tx_bit   <= tx_bit + 4'd1;
+          end else if (tx_bit == 4'd8) begin
+            tx_out <= 1'b1; // Stop bit
+            tx_bit <= 4'd9;
+          end else begin
+            tx_busy <= 1'b0;
+            tx_out  <= 1'b1;
+          end
+        end else begin
+          tx_cnt <= tx_cnt - 10'd1;
+        end
+      end
+
+      // 7. UART RX Byte Latch + 2-Byte Synth Register Parser (Synth Mode only)
+      if (uart_rx_valid) begin
         uart_act_cnt <= 4'd15;
-        if (uart_shreg[7]) begin
-          cmd_addr  <= uart_shreg[3:0];
-          cmd_armed <= 1'b1;
-        end else if (cmd_armed) begin
-          cmd_armed <= 1'b0;
-          case (cmd_addr)
-            4'd0: ch0_note <= uart_shreg[6:0];
-            4'd1: begin
-              ch0_duty  <= uart_shreg[6:5];
-              ch0_decay <= uart_shreg[4];
-              ch0_vol   <= uart_shreg[3:0];
-            end
-            4'd2: ch1_note <= uart_shreg[6:0];
-            4'd3: begin
-              ch1_duty  <= uart_shreg[6:5];
-              ch1_decay <= uart_shreg[4];
-              ch1_vol   <= uart_shreg[3:0];
-            end
-            4'd4: ch2_note <= uart_shreg[6:0];
-            4'd5: begin
-              ch2_decay <= uart_shreg[4];
-              ch2_vol   <= uart_shreg[3:0];
-            end
-            4'd6: begin
-              ch3_short <= uart_shreg[4];
-              ch3_rate  <= uart_shreg[3:0];
-            end
-            4'd7: begin
-              ch3_decay <= uart_shreg[4];
-              ch3_vol   <= uart_shreg[3:0];
-            end
-            4'd8: decay_speed <= uart_shreg[2:0];
-            default: ;
-          endcase
+        rx_last_byte <= uart_shreg;
+        if (!uart_mode) begin
+          if (uart_shreg[7]) begin
+            cmd_addr  <= uart_shreg[3:0];
+            cmd_armed <= 1'b1;
+          end else if (cmd_armed) begin
+            cmd_armed <= 1'b0;
+            case (cmd_addr)
+              4'd0: ch0_note <= uart_shreg[6:0];
+              4'd1: begin
+                ch0_duty  <= uart_shreg[6:5];
+                ch0_decay <= uart_shreg[4];
+                ch0_vol   <= uart_shreg[3:0];
+              end
+              4'd2: ch1_note <= uart_shreg[6:0];
+              4'd3: begin
+                ch1_duty  <= uart_shreg[6:5];
+                ch1_decay <= uart_shreg[4];
+                ch1_vol   <= uart_shreg[3:0];
+              end
+              4'd4: ch2_note <= uart_shreg[6:0];
+              4'd5: begin
+                ch2_decay <= uart_shreg[4];
+                ch2_vol   <= uart_shreg[3:0];
+              end
+              4'd6: begin
+                ch3_short <= uart_shreg[4];
+                ch3_rate  <= uart_shreg[3:0];
+              end
+              4'd7: begin
+                ch3_decay <= uart_shreg[4];
+                ch3_vol   <= uart_shreg[3:0];
+              end
+              4'd8: decay_speed <= uart_shreg[2:0];
+              default: ;
+            endcase
+          end
         end
       end
     end
@@ -473,11 +538,11 @@ module tt_um_clnxn_pingpong (
 
   wire uart_act = (uart_act_cnt != 4'd0);
 
-  assign uo_out  = {uart_act | (demo_en & demo_step[0]), vu_bar};
-  assign uio_out = {dac_out_l, dac_out_r, uart_act, demo_step[0], 4'b0000};
+  assign uo_out  = uart_mode ? rx_last_byte : {uart_act | (demo_en & demo_step[0]), vu_bar};
+  assign uio_out = {dac_out_l, dac_out_r, uart_act, tx_out, 4'b0000};
   assign uio_oe  = 8'b1111_0000;
 
   // Suppress unused input warnings
-  wire _unused_ok = &{ena, uio_in};
+  wire _unused_ok = &{ena, uio_in[7:2]};
 
 endmodule

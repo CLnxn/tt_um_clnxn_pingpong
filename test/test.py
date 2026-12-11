@@ -206,3 +206,74 @@ async def test_demo_mode_standalone(dut):
     avg_l, avg_r, max_vu = await measure_dac(dut, cycles=24000)
     assert avg_l > 0.15 and avg_r > 0.15, f"Demo audio too quiet: L={avg_l}, R={avg_r}"
     assert max_vu >= 0b0001111, f"Expected strong VU meter in demo mode, got {max_vu:07b}"
+
+
+async def recv_uart_tx_byte(dut, baud_sel=0, timeout_clks=4000):
+    """Capture 1 8N1 byte transmitted on uio_out[4] (UART_TX)."""
+    bit_clks = 800 if baud_sel else 217
+    # Wait for start bit (falling edge to 0)
+    for _ in range(timeout_clks):
+        await RisingEdge(dut.clk)
+        if ((int(dut.uio_out.value) >> 4) & 1) == 0:
+            break
+    else:
+        raise AssertionError("Timed out waiting for UART_TX start bit")
+
+    # Sample at midpoint of each data bit
+    await ClockCycles(dut.clk, bit_clks + bit_clks // 2)
+    val = 0
+    for i in range(8):
+        bit = (int(dut.uio_out.value) >> 4) & 1
+        val |= bit << i
+        await ClockCycles(dut.clk, bit_clks)
+    # Verify stop bit is high
+    assert ((int(dut.uio_out.value) >> 4) & 1) == 1, "UART_TX stop bit was not high"
+    return val
+
+
+@cocotb.test()
+async def test_standalone_uart_rx_and_echo_tx(dut):
+    """Test UART_MODE=1 standalone RX -> uo_out latch and auto-echo UART_TX."""
+    clock = Clock(dut.clk, 40, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_chip(dut)
+
+    # Enable UART_MODE=1 (uio_in[0]=1) + TX_ECHO=1 (ui_in[2]=1)
+    dut.uio_in.value = 0b01
+    dut.ui_in.value = make_ui_in(uart_rx=1, demo_en=1)
+    await ClockCycles(dut.clk, 5)
+    assert ((int(dut.uio_out.value) >> 4) & 1) == 1, "UART_TX must idle high"
+
+    # Send 0x5A ('Z') on UART_RX and simultaneously capture echo on UART_TX
+    test_byte = 0x5A
+    bit_clks = 217
+    dut.ui_in.value = make_ui_in(uart_rx=0, demo_en=1)
+    await ClockCycles(dut.clk, bit_clks)
+    for i in range(8):
+        dut.ui_in.value = make_ui_in(uart_rx=(test_byte >> i) & 1, demo_en=1)
+        await ClockCycles(dut.clk, bit_clks)
+    dut.ui_in.value = make_ui_in(uart_rx=1, demo_en=1)
+
+    echoed = await recv_uart_tx_byte(dut, baud_sel=0)
+    assert echoed == test_byte, f"Echo mismatch: expected 0x{test_byte:02X}, got 0x{echoed:02X}"
+    assert int(dut.uo_out.value) == test_byte, f"uo_out latch mismatch: 0x{int(dut.uo_out.value):02X}"
+
+
+@cocotb.test()
+async def test_standalone_uart_manual_tx_send(dut):
+    """Test manual TX_SEND (uio_in[1]) transmits {3'b010, ui_in[7:3]} on UART_TX."""
+    clock = Clock(dut.clk, 40, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_chip(dut)
+
+    # UART_MODE=1, TX_ECHO=0, ui_in[7:3] = 5'b01001 -> ASCII 0x49 ('I')
+    dut.uio_in.value = 0b01
+    dut.ui_in.value = (0b01001 << 3) | 1
+    await ClockCycles(dut.clk, 4)
+
+    # Rising edge on TX_SEND (uio_in[1]=1)
+    dut.uio_in.value = 0b11
+    tx_byte = await recv_uart_tx_byte(dut, baud_sel=0)
+    dut.uio_in.value = 0b01
+    assert tx_byte == 0x49, f"Expected manual TX 0x49 ('I'), got 0x{tx_byte:02X}"
+
