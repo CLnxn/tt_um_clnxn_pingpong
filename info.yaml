@@ -43,11 +43,11 @@ pinout:
   uo[7]: "ACT_LED"
 
   # Bidirectional pins
-  uio[0]: ""
-  uio[1]: ""
+  uio[0]: "UART_MODE"
+  uio[1]: "TX_SEND"
   uio[2]: ""
   uio[3]: ""
-  uio[4]: "DEMO_BEAT"
+  uio[4]: "UART_TX"
   uio[5]: "UART_ACT"
   uio[6]: "AUDIO_R"
   uio[7]: "AUDIO_L"

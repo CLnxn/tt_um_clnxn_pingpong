@@ -19,7 +19,9 @@ This project is an **NES-Class 4-Channel Stereo Chiptune Synthesizer** controlle
 - **12-TET Musical Tuning:** A single time-multiplexed 12-semitone lookup table + octave shifter provides accurate equal-temperament tuning across 8 octaves (`C0`–`B7`).
 - **True Stereo 1-Bit Delta-Sigma Audio DACs:** Oversampled at 25 MHz on `uio_out[7]` (**Left/Mono**, standard Tiny Tapeout Audio PMOD pin) and `uio_out[6]` (**Right**).
 - **UART Control (`ui_in[0]`):** Standard 8N1 UART at **115,200 baud** (`ui_in[1]=0`) or **31,250 baud** (`ui_in[1]=1`), using a self-framing 2-byte register protocol (`0x80 | reg`, `0x00 | data`).
-- **Standalone Demo Loop & VU Meter:** Flip `ui_in[2] = 1` (`DEMO_EN`) to play a built-in 16-step 4-channel chiptune melody immediately; `uo_out[6:0]` drives a live volume bargraph on the demo board's 7-segment display.
+- **Dual-Mode Switch (`uio_in[0] = UART_MODE`):**
+  - **`UART_MODE = 0` (Chiptune Synth Mode):** 4-channel stereo synth playable either via UART commands on `ui_in[0]` or via the built-in 16-step demo loop (`ui_in[2] = 1`); `uo_out[6:0]` displays a live volume VU meter.
+  - **`UART_MODE = 1` (Standalone Bidirectional UART Transceiver):** Independent 8N1 UART `RX` (`ui_in[0]`) + `TX` (`uio_out[4]`) at 115,200 or 31,250 baud. Received bytes latch directly onto `uo_out[7:0]`. Set `ui_in[2] = 1` for automatic hardware echo (`RX → TX`), or pulse `uio_in[1]` (`TX_SEND`) to transmit `{3'b010, ui_in[7:3]}` (printable ASCII `0x40..0x5F`) without affecting synth registers.
 
 ## How to test
 
