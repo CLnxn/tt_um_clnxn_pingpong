@@ -55,14 +55,14 @@ def expected_freq_hz(code: int, clk_hz: float = 25_000_000.0) -> float:
     """Compute exact hardware output frequency (Hz) for a 7-bit note code."""
     if code == 0:
         return 0.0
-    base = [2809, 2976, 3153, 3341, 3539, 3750, 3973, 4209, 4459, 4724, 5005, 5303]
+    base = [702, 744, 788, 835, 885, 937, 993, 1052, 1115, 1181, 1251, 1326]
     oct_v = (code >> 4) & 0x7
     semi = code & 0xF
     if semi >= 12:
         return 0.0
     inc = base[semi] >> (7 - oct_v)
-    fs = clk_hz / 512.0
-    return inc * fs / 65536.0
+    fs = clk_hz / 1024.0
+    return inc * fs / 8192.0
 
 
 def reg_write_bytes(reg: int, val: int) -> List[int]:
